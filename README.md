@@ -1,2 +1,2 @@
-# cykel
+# Cykel
 Biking statistics tracker
