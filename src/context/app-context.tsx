@@ -1,8 +1,13 @@
-"use client";
-
-import { createContext, useContext, useEffect, useRef, useState } from "react";
-import type { Coordinate, JourneyMode, Period, Ride, TrackStatus } from "./shared-types";
-export type { Coordinate, JourneyMode, Period, Ride, TrackStatus } from "./shared-types";
+import * as Location from "expo-location";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import type { Coordinate, JourneyMode, Period, Ride, TrackStatus } from "@/types";
 
 type AppContextValue = {
   trackStatus: TrackStatus;
@@ -35,7 +40,7 @@ type AppContextValue = {
   moneySaved: number | null;
   formatDistance: (kilometres: number, precision?: number) => string;
   distanceInSelectedUnit: (kilometres: number) => number;
-  startJourney: () => void;
+  startJourney: () => Promise<void>;
   pauseJourney: () => void;
   stopJourney: () => void;
   discardJourney: () => void;
@@ -56,17 +61,14 @@ function haversineDistance(a: Coordinate, b: Coordinate) {
   return 2 * earthRadiusKm * Math.atan2(Math.sqrt(arc), Math.sqrt(1 - arc));
 }
 
-function locationErrorMessage(error: GeolocationPositionError) {
-  if (error.code === error.PERMISSION_DENIED) {
-    return "Location access is blocked. Allow location access in your browser settings, then try again.";
+function formatLocationError(error: unknown) {
+  if (error instanceof Error && error.message) {
+    return `Couldn't get your location: ${error.message}`;
   }
-  if (error.code === error.POSITION_UNAVAILABLE) {
-    return "Your location is unavailable right now. Move somewhere with a clearer GPS signal and retry.";
-  }
-  return "Finding your location took too long. Check your signal and try again.";
+  return "Couldn't get your location. Check your device settings and try again.";
 }
 
-export function AppProvider({ children }: Readonly<{ children: React.ReactNode }>) {
+export function AppProvider({ children }: { children: ReactNode }) {
   const [trackStatus, setTrackStatus] = useState<TrackStatus>("idle");
   const [journeyMode, setJourneyMode] = useState<JourneyMode>("bike");
   const [locationError, setLocationError] = useState("");
@@ -82,15 +84,15 @@ export function AppProvider({ children }: Readonly<{ children: React.ReactNode }
   const [emissionsFactor, setEmissionsFactor] = useState("");
   const [assumeCarReplacement, setAssumeCarReplacement] = useState(false);
 
-  const watchIdRef = useRef<number | null>(null);
-  const lastPositionRef = useRef<Coordinate | null>(null);
-  const totalDistanceRef = useRef(0);
-  const elapsedBaseRef = useRef(0);
-  const startedAtRef = useRef<number | null>(null);
-  const timerRef = useRef<number | null>(null);
+  const locationSubscription = useRef<Location.LocationSubscription | null>(null);
+  const lastPosition = useRef<Coordinate | null>(null);
+  const totalDistance = useRef(0);
+  const elapsedBase = useRef(0);
+  const startedAt = useRef<number | null>(null);
 
   const distanceInSelectedUnit = (kilometres: number) =>
     unit === "km" ? kilometres : kilometres * 0.621371;
+
   const periodStart = new Date();
   periodStart.setHours(0, 0, 0, 0);
   if (period === "week") {
@@ -98,6 +100,7 @@ export function AppProvider({ children }: Readonly<{ children: React.ReactNode }
   } else if (period === "month") {
     periodStart.setDate(1);
   }
+
   const periodRides =
     period === "lifetime"
       ? rides
@@ -111,136 +114,139 @@ export function AppProvider({ children }: Readonly<{ children: React.ReactNode }
   const litresSaved = hasAssumptions ? (periodDistance * Number(fuelEconomy)) / 100 : null;
   const co2Avoided = litresSaved === null ? null : litresSaved * Number(emissionsFactor);
   const moneySaved = litresSaved === null ? null : litresSaved * Number(fuelPrice);
-  const periodLabel = period === "week" ? "This week" : period === "month" ? "This month" : "Lifetime";
+  const periodLabel =
+    period === "week" ? "This week" : period === "month" ? "This month" : "Lifetime";
 
   useEffect(() => {
     if (trackStatus !== "recording") return;
-    timerRef.current = window.setInterval(() => {
-      if (startedAtRef.current !== null) {
+    const timer = setInterval(() => {
+      if (startedAt.current !== null) {
         setElapsedSeconds(
-          elapsedBaseRef.current + Math.floor((Date.now() - startedAtRef.current) / 1000),
+          elapsedBase.current + Math.floor((Date.now() - startedAt.current) / 1000),
         );
       }
     }, 1000);
-    return () => {
-      if (timerRef.current !== null) window.clearInterval(timerRef.current);
-    };
+    return () => clearInterval(timer);
   }, [trackStatus]);
 
   useEffect(
     () => () => {
-      if (watchIdRef.current !== null) navigator.geolocation.clearWatch(watchIdRef.current);
-      if (timerRef.current !== null) window.clearInterval(timerRef.current);
+      locationSubscription.current?.remove();
     },
     [],
   );
 
-  function clearLocationWatch() {
-    if (watchIdRef.current !== null) {
-      navigator.geolocation.clearWatch(watchIdRef.current);
-      watchIdRef.current = null;
-    }
+  function removeLocationSubscription() {
+    locationSubscription.current?.remove();
+    locationSubscription.current = null;
   }
 
-  function startJourney() {
+  async function startJourney() {
+    if (trackStatus === "locating" || trackStatus === "recording") return;
+
     setLocationError("");
-    if (!("geolocation" in navigator)) {
-      setTrackStatus("error");
-      setLocationError("Location tracking isn't available in this browser.");
-      return;
-    }
-
-    const isResuming = routePoints.length > 0;
     setTrackStatus("locating");
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const point = {
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-        };
-        if (!isResuming) {
-          lastPositionRef.current = point;
-          totalDistanceRef.current = 0;
-          elapsedBaseRef.current = 0;
-          startedAtRef.current = null;
-          setDistanceKm(0);
-          setElapsedSeconds(0);
-          setRoutePoints([point]);
-          setLastRide(null);
-        } else {
-          lastPositionRef.current = point;
-          setRoutePoints((previous) => [...previous, point]);
-        }
 
-        startedAtRef.current = Date.now();
-        setTrackStatus("recording");
-        watchIdRef.current = navigator.geolocation.watchPosition(
-          (nextPosition) => {
-            const nextPoint = {
-              latitude: nextPosition.coords.latitude,
-              longitude: nextPosition.coords.longitude,
-            };
-            const previousPoint = lastPositionRef.current;
-            if (previousPoint) {
-              const stepDistance = haversineDistance(previousPoint, nextPoint);
-              if (stepDistance > 0.005 && stepDistance < 0.5) {
-                totalDistanceRef.current += stepDistance;
-                setDistanceKm(totalDistanceRef.current);
-              }
-            }
-            lastPositionRef.current = nextPoint;
-            setRoutePoints((previous) => [...previous.slice(-299), nextPoint]);
-          },
-          (error) => {
-            clearLocationWatch();
-            if (startedAtRef.current !== null) {
-              elapsedBaseRef.current += Math.floor((Date.now() - startedAtRef.current) / 1000);
-              startedAtRef.current = null;
-              setElapsedSeconds(elapsedBaseRef.current);
-            }
-            setTrackStatus("error");
-            setLocationError(locationErrorMessage(error));
-          },
-          { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 },
-        );
-      },
-      (error) => {
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (permission.status !== "granted") {
         setTrackStatus("error");
-        setLocationError(locationErrorMessage(error));
-      },
-      { enableHighAccuracy: true, maximumAge: 1000, timeout: 15000 },
-    );
+        setLocationError(
+          "Location access is needed to record a journey. Allow it in your device settings, then try again.",
+        );
+        return;
+      }
+
+      const isResuming =
+        trackStatus === "paused" || (trackStatus === "error" && routePoints.length > 0);
+      const initialPosition = await Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.High,
+      });
+      const initialPoint = {
+        latitude: initialPosition.coords.latitude,
+        longitude: initialPosition.coords.longitude,
+      };
+
+      if (!isResuming) {
+        totalDistance.current = 0;
+        elapsedBase.current = 0;
+        setDistanceKm(0);
+        setElapsedSeconds(0);
+        setRoutePoints([initialPoint]);
+        setLastRide(null);
+      } else {
+        setRoutePoints((previous) => [...previous, initialPoint]);
+      }
+      lastPosition.current = initialPoint;
+      startedAt.current = Date.now();
+
+      locationSubscription.current = await Location.watchPositionAsync(
+        {
+          accuracy: Location.Accuracy.BestForNavigation,
+          timeInterval: 1000,
+          distanceInterval: 3,
+        },
+        (position) => {
+          const nextPoint = {
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude,
+          };
+          const previousPoint = lastPosition.current;
+          if (previousPoint) {
+            const stepDistance = haversineDistance(previousPoint, nextPoint);
+            if (stepDistance > 0.005 && stepDistance < 0.5) {
+              totalDistance.current += stepDistance;
+              setDistanceKm(totalDistance.current);
+            }
+          }
+          lastPosition.current = nextPoint;
+          setRoutePoints((previous) => [...previous.slice(-299), nextPoint]);
+        },
+      );
+      setTrackStatus("recording");
+    } catch (error) {
+      removeLocationSubscription();
+      if (startedAt.current !== null) {
+        elapsedBase.current += Math.floor((Date.now() - startedAt.current) / 1000);
+        startedAt.current = null;
+      }
+      setElapsedSeconds(elapsedBase.current);
+      setTrackStatus("error");
+      setLocationError(formatLocationError(error));
+    }
   }
 
   function pauseJourney() {
-    if (startedAtRef.current !== null) {
-      elapsedBaseRef.current += Math.floor((Date.now() - startedAtRef.current) / 1000);
-      startedAtRef.current = null;
-      setElapsedSeconds(elapsedBaseRef.current);
+    if (startedAt.current !== null) {
+      elapsedBase.current += Math.floor((Date.now() - startedAt.current) / 1000);
+      startedAt.current = null;
+      setElapsedSeconds(elapsedBase.current);
     }
-    clearLocationWatch();
+    removeLocationSubscription();
     setTrackStatus("paused");
   }
 
   function stopJourney() {
-    if (startedAtRef.current !== null) {
-      elapsedBaseRef.current += Math.floor((Date.now() - startedAtRef.current) / 1000);
-      startedAtRef.current = null;
+    if (startedAt.current !== null) {
+      elapsedBase.current += Math.floor((Date.now() - startedAt.current) / 1000);
+      startedAt.current = null;
     }
-    setElapsedSeconds(elapsedBaseRef.current);
-    clearLocationWatch();
+    setElapsedSeconds(elapsedBase.current);
+    removeLocationSubscription();
 
-    if (totalDistanceRef.current <= 0) {
+    if (totalDistance.current <= 0) {
       setTrackStatus("error");
-      setLocationError("No distance was recorded, so this journey wasn't saved. Move into an open area and try again.");
+      setLocationError(
+        "No distance was recorded, so this journey wasn't saved. Move into an open area and try again.",
+      );
       return;
     }
 
     const ride: Ride = {
       id: Date.now(),
       mode: journeyMode,
-      distanceKm: totalDistanceRef.current,
-      durationSeconds: elapsedBaseRef.current,
+      distanceKm: totalDistance.current,
+      durationSeconds: elapsedBase.current,
       recordedAt: new Date().toISOString(),
     };
     setRides((previous) => [ride, ...previous]);
@@ -250,14 +256,15 @@ export function AppProvider({ children }: Readonly<{ children: React.ReactNode }
   }
 
   function discardJourney() {
-    clearLocationWatch();
-    lastPositionRef.current = null;
-    totalDistanceRef.current = 0;
-    elapsedBaseRef.current = 0;
-    startedAtRef.current = null;
+    removeLocationSubscription();
+    lastPosition.current = null;
+    totalDistance.current = 0;
+    elapsedBase.current = 0;
+    startedAt.current = null;
     setDistanceKm(0);
     setElapsedSeconds(0);
     setRoutePoints([]);
+    setLastRide(null);
     setLocationError("");
     setTrackStatus("idle");
   }
