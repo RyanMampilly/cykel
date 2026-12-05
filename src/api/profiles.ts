@@ -8,6 +8,11 @@ export type UserProfile = {
   emissions_factor_kg_per_l: number | null;
 };
 
+export type ProfileAssumptions = Pick<
+  UserProfile,
+  "vehicle_efficiency_l_per_100km" | "fuel_price_per_liter" | "emissions_factor_kg_per_l"
+>;
+
 const PROFILE_COLUMNS =
   "id, username, vehicle_efficiency_l_per_100km, fuel_price_per_liter, emissions_factor_kg_per_l";
 
@@ -24,10 +29,7 @@ export async function getProfile(userId: string): Promise<UserProfile | null> {
 
 export async function updateProfile(
   userId: string,
-  values: Pick<
-    UserProfile,
-    "vehicle_efficiency_l_per_100km" | "fuel_price_per_liter" | "emissions_factor_kg_per_l"
-  >,
+  values: Partial<ProfileAssumptions>,
 ): Promise<UserProfile> {
   const { data, error } = await supabase
     .from("profiles")

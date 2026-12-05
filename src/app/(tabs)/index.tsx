@@ -19,9 +19,24 @@ export default function HomeScreen() {
     rides,
     formatDistance,
     databaseLoading,
+    accountDataLoaded,
     databaseError,
     reloadDatabaseData,
   } = useCykel();
+  let gasValue = "-";
+  let gasCaption = "Your account data is unavailable, so fuel savings can’t be calculated.";
+
+  if (databaseLoading) {
+    gasValue = "…";
+    gasCaption = "Loading your saved journeys and impact assumptions.";
+  } else if (accountDataLoaded) {
+    if (litresSaved === null) {
+      gasCaption = "Enable the car-replacement estimate in Profile to show fuel savings.";
+    } else {
+      gasValue = litresSaved.toFixed(2);
+      gasCaption = `Estimated gasoline avoided ${periodLabel.toLowerCase()}.`;
+    }
+  }
 
   return (
     <Page>
@@ -47,16 +62,10 @@ export default function HomeScreen() {
           </AppText>
           <AppText style={styles.gasTitle}>Gas saved</AppText>
           <View style={styles.gasAmount}>
-            <AppText style={styles.gasNumber}>
-              {litresSaved === null ? "-" : litresSaved.toFixed(2)}
-            </AppText>
+            <AppText style={styles.gasNumber}>{gasValue}</AppText>
             <AppText style={styles.gasUnit}>L</AppText>
           </View>
-          <AppText style={styles.gasCaption}>
-            {litresSaved === null
-              ? "Set your impact assumptions in Profile to estimate fuel savings."
-              : `Estimated gasoline avoided ${periodLabel.toLowerCase()}.`}
-          </AppText>
+          <AppText style={styles.gasCaption}>{gasCaption}</AppText>
         </View>
       </ImageBackground>
 
@@ -96,7 +105,7 @@ export default function HomeScreen() {
           </View>
         ) : databaseError ? (
           <View style={styles.databaseError}>
-            <AppText style={styles.databaseErrorTitle}>Couldn’t load your account data</AppText>
+            <AppText style={styles.databaseErrorTitle}>Account data needs attention</AppText>
             <AppText style={styles.databaseErrorText}>{databaseError}</AppText>
             <PrimaryButton
               title="Try again"

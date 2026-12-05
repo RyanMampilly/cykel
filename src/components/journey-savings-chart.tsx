@@ -97,14 +97,14 @@ export function JourneySavingsChart({
             {noRides
               ? "No journeys in this period"
               : needsAssumptions
-                ? "Fuel estimates need your assumptions"
+                ? "Fuel estimate is turned off"
                 : "No daily history available"}
           </AppText>
           <AppText style={styles.emptyCopy}>
             {noRides
               ? "Record a bike ride or walk to see daily fuel savings here."
               : needsAssumptions
-                ? "Complete your fuel assumptions in Profile to estimate litres saved per day."
+                ? "Enable the car-replacement estimate in Profile to chart litres saved."
                 : "Record journeys with valid dates to chart daily fuel savings."}
           </AppText>
         </View>

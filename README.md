@@ -13,7 +13,7 @@ npm start
 
 Scan the QR code with Expo Go on a device on the same network. Press `i` or `a` in the terminal to open an iOS or Android simulator.
 
-Location permission is requested only when a journey starts. After sign-in, saved journeys and profile assumptions are loaded from Supabase. Completed journeys and saved impact assumptions are written to the signed-in user's account. The car-replacement opt-in applies for the current session.
+Location permission is requested only when a journey starts. After sign-in, saved journeys and profile assumptions are loaded from Supabase. Missing impact assumptions are filled with the calculator defaults (8.9 L/100 km, 1.55 per litre, and 2.31 kg CO₂/L) and saved to the signed-in user's profile without replacing existing values. The car-replacement estimate is enabled for each session and can be turned off in Profile.
 
 ## Supabase API
 

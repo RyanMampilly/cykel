@@ -9,9 +9,14 @@ import {
   type ReactNode,
 } from "react";
 import { createJourney, listJourneys } from "@/api/journeys";
-import { getProfile } from "@/api/profiles";
+import { getProfile, updateProfile } from "@/api/profiles";
+import type { ProfileAssumptions } from "@/api/profiles";
 import { useAuth } from "@/context/auth-context";
-import { calcAvgSpeedKmh, calcSavings } from "@/lib/calculations";
+import {
+  DEFAULT_IMPACT_ASSUMPTIONS,
+  calcAvgSpeedKmh,
+  calcSavings,
+} from "@/lib/calculations";
 import type { Coordinate, JourneyMode, Period, Ride, TrackStatus } from "@/types";
 
 type AppContextValue = {
@@ -26,6 +31,7 @@ type AppContextValue = {
   lastRide: Ride | null;
   profileUsername: string;
   databaseLoading: boolean;
+  accountDataLoaded: boolean;
   databaseError: string;
   reloadDatabaseData: () => void;
   journeySaving: boolean;
@@ -80,6 +86,10 @@ function formatLocationError(error: unknown) {
   return "Couldn't get your location. Check your device settings and try again.";
 }
 
+function positiveAssumptionOrDefault(value: number | null | undefined, fallback: number) {
+  return value != null && Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
 export function AppProvider({ children }: { children: ReactNode }) {
   const { session } = useAuth();
   const [trackStatus, setTrackStatus] = useState<TrackStatus>("idle");
@@ -92,6 +102,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [lastRide, setLastRide] = useState<Ride | null>(null);
   const [profileUsername, setProfileUsername] = useState("");
   const [databaseLoading, setDatabaseLoading] = useState(false);
+  const [accountDataLoaded, setAccountDataLoaded] = useState(false);
   const [databaseError, setDatabaseError] = useState("");
   const [databaseLoadVersion, setDatabaseLoadVersion] = useState(0);
   const [journeySaving, setJourneySaving] = useState(false);
@@ -111,6 +122,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const userId = session?.user.id;
 
   useEffect(() => {
+    setAssumeCarReplacement(Boolean(userId));
+  }, [userId]);
+
+  useEffect(() => {
     if (!userId) {
       setRides([]);
       setLastRide(null);
@@ -119,6 +134,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setFuelPrice("");
       setEmissionsFactor("");
       setAssumeCarReplacement(false);
+      setAccountDataLoaded(false);
       setDatabaseError("");
       setDatabaseLoading(false);
       setJourneySaving(false);
@@ -128,13 +144,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
     let active = true;
     setDatabaseLoading(true);
+    setAccountDataLoaded(false);
     setDatabaseError("");
     setRides([]);
     setLastRide(null);
+    setFuelEconomy(String(DEFAULT_IMPACT_ASSUMPTIONS.vehicle_efficiency_l_per_100km));
+    setFuelPrice(String(DEFAULT_IMPACT_ASSUMPTIONS.fuel_price_per_liter));
+    setEmissionsFactor(String(DEFAULT_IMPACT_ASSUMPTIONS.emissions_factor_kg_per_l));
 
     void Promise.all([listJourneys(), getProfile(userId)])
-      .then(([journeyRecords, profile]) => {
+      .then(async ([journeyRecords, profile]) => {
         if (!active) return;
+        setAccountDataLoaded(true);
         setRides(
           journeyRecords.map((journey) => ({
             id: journey.id,
@@ -145,19 +166,48 @@ export function AppProvider({ children }: { children: ReactNode }) {
           })),
         );
         setProfileUsername(profile?.username ?? "");
-        setFuelEconomy(
-          profile?.vehicle_efficiency_l_per_100km == null
-            ? ""
-            : String(profile.vehicle_efficiency_l_per_100km),
-        );
-        setFuelPrice(
-          profile?.fuel_price_per_liter == null ? "" : String(profile.fuel_price_per_liter),
-        );
-        setEmissionsFactor(
-          profile?.emissions_factor_kg_per_l == null
-            ? ""
-            : String(profile.emissions_factor_kg_per_l),
-        );
+        const assumptions = {
+          vehicle_efficiency_l_per_100km: positiveAssumptionOrDefault(
+            profile?.vehicle_efficiency_l_per_100km,
+            DEFAULT_IMPACT_ASSUMPTIONS.vehicle_efficiency_l_per_100km,
+          ),
+          fuel_price_per_liter: positiveAssumptionOrDefault(
+            profile?.fuel_price_per_liter,
+            DEFAULT_IMPACT_ASSUMPTIONS.fuel_price_per_liter,
+          ),
+          emissions_factor_kg_per_l: positiveAssumptionOrDefault(
+            profile?.emissions_factor_kg_per_l,
+            DEFAULT_IMPACT_ASSUMPTIONS.emissions_factor_kg_per_l,
+          ),
+        };
+        setFuelEconomy(String(assumptions.vehicle_efficiency_l_per_100km));
+        setFuelPrice(String(assumptions.fuel_price_per_liter));
+        setEmissionsFactor(String(assumptions.emissions_factor_kg_per_l));
+
+        const missingAssumptions: Partial<ProfileAssumptions> = {};
+        if (profile?.vehicle_efficiency_l_per_100km !== assumptions.vehicle_efficiency_l_per_100km) {
+          missingAssumptions.vehicle_efficiency_l_per_100km =
+            assumptions.vehicle_efficiency_l_per_100km;
+        }
+        if (profile?.fuel_price_per_liter !== assumptions.fuel_price_per_liter) {
+          missingAssumptions.fuel_price_per_liter = assumptions.fuel_price_per_liter;
+        }
+        if (profile?.emissions_factor_kg_per_l !== assumptions.emissions_factor_kg_per_l) {
+          missingAssumptions.emissions_factor_kg_per_l = assumptions.emissions_factor_kg_per_l;
+        }
+
+        if (Object.keys(missingAssumptions).length > 0) {
+          try {
+            await updateProfile(userId, missingAssumptions);
+          } catch (error) {
+            if (!active) return;
+            const detail =
+              error instanceof Error ? error.message : "Please check your connection and retry.";
+            setDatabaseError(
+              `Default impact assumptions are active for this session, but couldn't be saved to your profile: ${detail}`,
+            );
+          }
+        }
       })
       .catch((error: unknown) => {
         if (!active) return;
@@ -451,6 +501,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         lastRide,
         profileUsername,
         databaseLoading,
+        accountDataLoaded,
         databaseError,
         reloadDatabaseData,
         journeySaving,

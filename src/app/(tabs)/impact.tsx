@@ -32,7 +32,7 @@ export default function ImpactScreen() {
         <EmptyState
           icon="leaf"
           title={`No journeys ${period === "lifetime" ? "recorded yet" : `this ${period}`}`}
-          description="Record a bike ride or walk first. Then add your vehicle and fuel assumptions in Profile to see estimates."
+          description="Record a bike ride or walk to see the estimate, calculated with your saved assumptions or the default values."
           action={
             <Pressable
               accessibilityRole="button"
@@ -67,15 +67,15 @@ export default function ImpactScreen() {
           ) : (
             <EmptyState
               icon="cog-outline"
-              title="Add your vehicle assumptions"
-              description="Choose whether these journeys replaced car trips, then enter fuel economy, fuel price, and an emissions factor."
+              title="Fuel estimates are turned off"
+              description="Enable the car-replacement estimate in Profile to use your saved or default assumptions."
               action={
                 <Pressable
                   accessibilityRole="button"
                   onPress={() => router.push("/profile")}
                   style={({ pressed }) => [styles.actionButton, pressed && styles.pressed]}
                 >
-                  <AppText style={styles.actionText}>Set up estimates</AppText>
+                  <AppText style={styles.actionText}>Enable estimates</AppText>
                   <MaterialCommunityIcons name="arrow-right" size={16} color={colors.lime} />
                 </Pressable>
               }

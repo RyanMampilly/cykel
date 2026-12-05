@@ -140,7 +140,7 @@ export default function ProfileScreen() {
         <SectionHeading
           icon="leaf"
           title="Impact assumptions"
-          description="Fuel economy estimates litres; fuel price estimates money saved."
+          description="Default estimates are saved at sign-in. Adjust them here to match your car and local fuel price."
         />
         <View style={styles.switchRow}>
           <AppText style={styles.switchLabel}>
@@ -230,18 +230,23 @@ export default function ProfileScreen() {
           {databaseLoading
             ? "Loading your saved journeys and profile from your account..."
             : databaseError
-              ? "Account data could not be loaded. Your saved journeys may be incomplete."
+              ? "Account data could not be fully loaded or saved. Review the error and retry."
               : "Saved journeys and profile assumptions are read from your account. The car-replacement choice applies for this session."}
         </AppText>
       </View>
       {databaseError ? (
-        <PrimaryButton
-          title="Retry loading account data"
-          icon="refresh"
-          variant="outline"
-          onPress={reloadDatabaseData}
-          style={styles.retryButton}
-        />
+        <>
+          <AppText accessibilityRole="alert" style={styles.errorText}>
+            {databaseError}
+          </AppText>
+          <PrimaryButton
+            title="Retry loading account data"
+            icon="refresh"
+            variant="outline"
+            onPress={reloadDatabaseData}
+            style={styles.retryButton}
+          />
+        </>
       ) : null}
     </Page>
   );

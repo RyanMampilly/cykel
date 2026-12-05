@@ -10,6 +10,12 @@ export type Savings = {
   money_saved: number;
 };
 
+export const DEFAULT_IMPACT_ASSUMPTIONS = {
+  vehicle_efficiency_l_per_100km: 8.9,
+  fuel_price_per_liter: 1.55,
+  emissions_factor_kg_per_l: 2.31,
+} satisfies Required<SavingsProfile>;
+
 /** Average speed in km/h from a distance and a duration. */
 export function calcAvgSpeedKmh(distanceKm: number, durationSeconds: number) {
   const hours = durationSeconds / 3600;
@@ -23,9 +29,13 @@ const round2 = (value: number) => Number(value.toFixed(2));
 
 /** Estimate fuel, CO2, and money savings using profile values or defaults. */
 export function calcSavings(distanceKm: number, profile: SavingsProfile = {}): Savings {
-  const efficiency = profile.vehicle_efficiency_l_per_100km ?? 8.9;
-  const fuelPrice = profile.fuel_price_per_liter ?? 1.55;
-  const emissions = profile.emissions_factor_kg_per_l ?? 2.31;
+  const efficiency =
+    profile.vehicle_efficiency_l_per_100km ??
+    DEFAULT_IMPACT_ASSUMPTIONS.vehicle_efficiency_l_per_100km;
+  const fuelPrice =
+    profile.fuel_price_per_liter ?? DEFAULT_IMPACT_ASSUMPTIONS.fuel_price_per_liter;
+  const emissions =
+    profile.emissions_factor_kg_per_l ?? DEFAULT_IMPACT_ASSUMPTIONS.emissions_factor_kg_per_l;
   const gasoline = Number.isFinite(distanceKm) && distanceKm > 0
     ? (distanceKm / 100) * efficiency
     : 0;

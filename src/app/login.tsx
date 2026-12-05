@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, View } from "react-native";
+import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { AppText, Field, Page, PrimaryButton } from "@/components/ui";
 import { useAuth } from "@/context/auth-context";
@@ -62,8 +63,9 @@ export default function LoginScreen() {
   return (
     <Page>
       <View style={styles.page}>
-        <View style={styles.brandMark}>
-          <AppText style={styles.brandIcon}>CY</AppText>
+        <View style={styles.brand}>
+          <MaterialCommunityIcons name="bike" size={25} color={colors.leaf} />
+          <AppText style={styles.brandWordmark}>cykel</AppText>
         </View>
         <AppText style={styles.eyebrow}>CYKEL ACCOUNT</AppText>
         <AppText style={styles.title}>
@@ -76,6 +78,11 @@ export default function LoginScreen() {
         </AppText>
 
         <View style={styles.form}>
+          <View pointerEvents="none" style={styles.glassTexture}>
+            <View style={styles.glassEdge} />
+            <View style={[styles.glassLine, styles.glassLineFirst]} />
+            <View style={[styles.glassLine, styles.glassLineSecond]} />
+          </View>
           <View style={styles.modeSwitch} accessibilityRole="tablist">
             {(["sign-in", "sign-up"] as const).map((option) => {
               const selected = mode === option;
@@ -167,18 +174,26 @@ export default function LoginScreen() {
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, justifyContent: "center", paddingVertical: 36 },
-  brandMark: {
-    width: 48,
-    height: 48,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 16,
-    backgroundColor: colors.raisedSoft,
+  page: {
+    flex: 1,
+    width: "100%",
+    maxWidth: 520,
+    alignSelf: "center",
+    paddingVertical: 28,
   },
-  brandIcon: { color: colors.lime, fontFamily: fonts.extraBold, fontSize: 17 },
+  brand: {
+    marginBottom: 26,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+  },
+  brandWordmark: {
+    color: colors.text,
+    fontFamily: fonts.extraBold,
+    fontSize: 21,
+    letterSpacing: -1.1,
+  },
   eyebrow: {
-    marginTop: 26,
     color: colors.leaf,
     fontFamily: fonts.bold,
     fontSize: 9,
@@ -199,12 +214,41 @@ const styles = StyleSheet.create({
     lineHeight: 19,
   },
   form: {
+    position: "relative",
     marginTop: 27,
     padding: 17,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: "rgba(255,255,255,0.24)",
     borderRadius: 16,
-    backgroundColor: colors.card,
+    backgroundColor: "rgba(255,255,255,0.045)",
+    overflow: "hidden",
+  },
+  glassTexture: {
+    ...StyleSheet.absoluteFillObject,
+    borderRadius: 15,
+    backgroundColor: "rgba(255,255,255,0.018)",
+  },
+  glassEdge: {
+    position: "absolute",
+    top: 0,
+    left: 16,
+    right: 16,
+    height: StyleSheet.hairlineWidth,
+    backgroundColor: "rgba(255,255,255,0.22)",
+  },
+  glassLine: {
+    position: "absolute",
+    left: 18,
+    right: 18,
+    height: StyleSheet.hairlineWidth,
+  },
+  glassLineFirst: {
+    top: 34,
+    backgroundColor: "rgba(255,255,255,0.035)",
+  },
+  glassLineSecond: {
+    top: 70,
+    backgroundColor: "rgba(255,255,255,0.025)",
   },
   modeSwitch: {
     padding: 3,
