@@ -2,10 +2,20 @@
 
 import Link from "next/link";
 import { formatDuration, useCykel } from "./app-context";
-import { EmptyState, Icon, PeriodSelector } from "./components";
+import { Icon, PeriodSelector } from "./components";
+import { JourneySavingsChart } from "./journey-savings-chart";
 
 export default function HomePage() {
-  const { period, setPeriod, periodRides, periodDistance, periodLabel, co2Avoided, rides, formatDistance } = useCykel();
+  const {
+    period,
+    setPeriod,
+    periodRides,
+    periodLabel,
+    fuelEconomy,
+    hasAssumptions,
+    rides,
+    formatDistance,
+  } = useCykel();
 
   return (
     <>
@@ -16,28 +26,28 @@ export default function HomePage() {
       </section>
 
       <PeriodSelector value={period} onChange={setPeriod} />
-      <section className="impact-hero">
-        <div className="hero-title">
-          <span className="hero-leaf"><Icon name="leaf" size={19} /></span>
-          <div><p>YOUR IMPACT</p><span>{periodLabel}</span></div>
+
+      <section className="gas-saved-card" aria-labelledby="gas-saved-title">
+        <div className="gas-saved-copy">
+          <p className="gas-saved-eyebrow">TOTAL FUEL SAVED</p>
+          <h2 id="gas-saved-title">Gas saved</h2>
+          <div className="gas-saved-amount"><strong>-</strong><span>L</span></div>
+          <p className="gas-saved-caption">Litres of gasoline avoided through your journeys</p>
         </div>
-        {periodRides.length === 0 ? (
-          <div className="hero-empty">
-            <span className="hero-dash">—</span>
-            <div><strong>No journeys in this period</strong><p>Your distance and impact will show here after a recorded trip.</p></div>
+      </section>
+
+      <section className="journey-start-card">
+        <div className="journey-start-glass">
+          <div className="journey-start-message">
+            <h2>Ready to ride?</h2>
+            <p>Start a bike ride or walk and track your journey.</p>
           </div>
-        ) : (
-          <div className="hero-impact-values">
-            <div><strong>{formatDistance(periodDistance)}</strong><span>cycled or walked</span></div>
-            <div><strong>{periodRides.length}</strong><span>{periodRides.length === 1 ? "journey" : "journeys"}</span></div>
-            <div><strong>{co2Avoided === null ? "—" : `${co2Avoided.toFixed(1)} kg`}</strong><span>CO₂ avoided{co2Avoided === null ? " · set assumptions" : ""}</span></div>
-          </div>
-        )}
-        <Link className="button button-lime hero-button" href="/track">
-          <Icon name="bike" size={18} />
-          <span>Start a journey</span>
-          <Icon name="arrow" size={17} />
-        </Link>
+          <Link className="button button-lime journey-start-button" href="/track">
+            <Icon name="bike" size={18} />
+            <span>Start a journey</span>
+            <Icon name="arrow" size={17} />
+          </Link>
+        </div>
       </section>
 
       <section className="section-block">
@@ -45,14 +55,14 @@ export default function HomePage() {
           <div><p className="eyebrow">YOUR ACTIVITY</p><h2>Journey history</h2></div>
           {rides.length > 0 && <span className="section-count">{rides.length} {rides.length === 1 ? "trip" : "trips"}</span>}
         </div>
-        {rides.length === 0 ? (
-          <EmptyState
-            icon="route"
-            title="Your first trip starts here"
-            description="Track a bike ride or walk to build your journey history."
-            action={<Link className="text-button" href="/track">Go to tracking <Icon name="arrow" size={15} /></Link>}
-          />
-        ) : (
+        <JourneySavingsChart
+          rides={periodRides}
+          period={period}
+          periodLabel={periodLabel}
+          fuelEconomy={fuelEconomy}
+          hasAssumptions={hasAssumptions}
+        />
+        {rides.length > 0 && (
           <div className="journey-list">
             {rides.map((ride) => (
               <article className="journey-row" key={ride.id}>

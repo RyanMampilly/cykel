@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { AppProvider } from "./app-context";
 import { BrandMark, Icon } from "./components";
 import type { NavigationItem } from "./shared-types";
@@ -20,6 +21,7 @@ const navigation: NavigationItem[] = [
 
 export default function TabsLayout({ children }: Readonly<{ children: ReactNode }>) {
   const pathname = usePathname();
+  const prefersReducedMotion = useReducedMotion();
 
   return (
     <AppProvider>
@@ -41,7 +43,18 @@ export default function TabsLayout({ children }: Readonly<{ children: ReactNode 
           </Link>
         </header>
 
-        <main className="screen-content">{children}</main>
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.main
+            key={pathname}
+            className="screen-content"
+            initial={prefersReducedMotion ? false : { x: 18, opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            exit={prefersReducedMotion ? undefined : { x: -18, opacity: 0 }}
+            transition={{ duration: prefersReducedMotion ? 0 : 0.2, ease: "easeOut" }}
+          >
+            {children}
+          </motion.main>
+        </AnimatePresence>
 
         <nav className="bottom-nav" aria-label="Main navigation">
           <FloatingDock

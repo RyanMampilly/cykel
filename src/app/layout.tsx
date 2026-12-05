@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import "@fontsource-variable/nunito-sans";
 import "leaflet/dist/leaflet.css";
 import "./globals.css";
 
