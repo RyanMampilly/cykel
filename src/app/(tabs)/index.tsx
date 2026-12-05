@@ -1,8 +1,8 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
-import { ImageBackground, Pressable, StyleSheet, View } from "react-native";
+import { ActivityIndicator, ImageBackground, Pressable, StyleSheet, View } from "react-native";
 import { JourneySavingsChart } from "@/components/journey-savings-chart";
-import { AppText, Icon, Page, PeriodSelector, SectionHeading } from "@/components/ui";
+import { AppText, Icon, Page, PeriodSelector, PrimaryButton, SectionHeading } from "@/components/ui";
 import { formatDuration, useCykel } from "@/context/app-context";
 import { colors, fonts } from "@/theme";
 
@@ -15,8 +15,12 @@ export default function HomeScreen() {
     periodLabel,
     fuelEconomy,
     hasAssumptions,
+    litresSaved,
     rides,
     formatDistance,
+    databaseLoading,
+    databaseError,
+    reloadDatabaseData,
   } = useCykel();
 
   return (
@@ -38,14 +42,20 @@ export default function HomeScreen() {
       >
         <View style={styles.photoShade} />
         <View style={styles.gasPanel}>
-          <AppText style={styles.cardEyebrow}>TOTAL FUEL SAVED</AppText>
+          <AppText style={styles.cardEyebrow}>
+            FUEL SAVED · {periodLabel.toUpperCase()}
+          </AppText>
           <AppText style={styles.gasTitle}>Gas saved</AppText>
           <View style={styles.gasAmount}>
-            <AppText style={styles.gasNumber}>-</AppText>
+            <AppText style={styles.gasNumber}>
+              {litresSaved === null ? "-" : litresSaved.toFixed(2)}
+            </AppText>
             <AppText style={styles.gasUnit}>L</AppText>
           </View>
           <AppText style={styles.gasCaption}>
-            Litres of gasoline avoided through your journeys
+            {litresSaved === null
+              ? "Set your impact assumptions in Profile to estimate fuel savings."
+              : `Estimated gasoline avoided ${periodLabel.toLowerCase()}.`}
           </AppText>
         </View>
       </ImageBackground>
@@ -79,47 +89,68 @@ export default function HomeScreen() {
           title="Journey history"
           trailing={rides.length > 0 ? `${rides.length} ${rides.length === 1 ? "trip" : "trips"}` : undefined}
         />
-        <JourneySavingsChart
-          rides={periodRides}
-          period={period}
-          periodLabel={periodLabel}
-          fuelEconomy={fuelEconomy}
-          hasAssumptions={hasAssumptions}
-        />
-        {rides.length > 0 && (
-          <View style={styles.journeyList}>
-            {rides.map((ride, index) => (
-              <View
-                key={ride.id}
-                style={[styles.journeyRow, index === rides.length - 1 && styles.lastJourneyRow]}
-              >
-                <View style={styles.journeyType}>
-                  <Icon
-                    name={ride.mode === "bike" ? "bike" : "walk"}
-                    size={18}
-                    color={colors.lime}
-                  />
-                </View>
-                <View style={styles.journeyCopyGroup}>
-                  <AppText style={styles.rideName}>
-                    {ride.mode === "bike" ? "Bike ride" : "Walk"}
-                  </AppText>
-                  <AppText style={styles.rideDate}>
-                    {new Date(ride.recordedAt).toLocaleString(undefined, {
-                      month: "short",
-                      day: "numeric",
-                      hour: "numeric",
-                      minute: "2-digit",
-                    })}
-                  </AppText>
-                </View>
-                <View style={styles.rideResult}>
-                  <AppText style={styles.rideDistance}>{formatDistance(ride.distanceKm)}</AppText>
-                  <AppText style={styles.rideDate}>{formatDuration(ride.durationSeconds)}</AppText>
-                </View>
-              </View>
-            ))}
+        {databaseLoading ? (
+          <View style={styles.databaseState}>
+            <ActivityIndicator color={colors.lime} />
+            <AppText style={styles.databaseStateText}>Loading saved journeys...</AppText>
           </View>
+        ) : databaseError ? (
+          <View style={styles.databaseError}>
+            <AppText style={styles.databaseErrorTitle}>Couldn’t load your account data</AppText>
+            <AppText style={styles.databaseErrorText}>{databaseError}</AppText>
+            <PrimaryButton
+              title="Try again"
+              icon="refresh"
+              variant="outline"
+              onPress={reloadDatabaseData}
+              style={styles.retryButton}
+            />
+          </View>
+        ) : (
+          <>
+            <JourneySavingsChart
+              rides={periodRides}
+              period={period}
+              periodLabel={periodLabel}
+              fuelEconomy={fuelEconomy}
+              hasAssumptions={hasAssumptions}
+            />
+            {rides.length > 0 && (
+              <View style={styles.journeyList}>
+                {rides.map((ride, index) => (
+                  <View
+                    key={ride.id}
+                    style={[styles.journeyRow, index === rides.length - 1 && styles.lastJourneyRow]}
+                  >
+                    <View style={styles.journeyType}>
+                      <Icon
+                        name={ride.mode === "bike" ? "bike" : "walk"}
+                        size={18}
+                        color={colors.lime}
+                      />
+                    </View>
+                    <View style={styles.journeyCopyGroup}>
+                      <AppText style={styles.rideName}>
+                        {ride.mode === "bike" ? "Bike ride" : "Walk"}
+                      </AppText>
+                      <AppText style={styles.rideDate}>
+                        {new Date(ride.recordedAt).toLocaleString(undefined, {
+                          month: "short",
+                          day: "numeric",
+                          hour: "numeric",
+                          minute: "2-digit",
+                        })}
+                      </AppText>
+                    </View>
+                    <View style={styles.rideResult}>
+                      <AppText style={styles.rideDistance}>{formatDistance(ride.distanceKm)}</AppText>
+                      <AppText style={styles.rideDate}>{formatDuration(ride.durationSeconds)}</AppText>
+                    </View>
+                  </View>
+                ))}
+              </View>
+            )}
+          </>
         )}
       </View>
 
@@ -260,4 +291,25 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   privacyText: { color: colors.muted, fontSize: 9 },
+  databaseState: {
+    minHeight: 160,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 13,
+    backgroundColor: "rgba(11,47,27,0.65)",
+  },
+  databaseStateText: { color: colors.muted, fontSize: 11 },
+  databaseError: {
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "rgba(255,184,174,0.4)",
+    borderRadius: 13,
+    backgroundColor: "rgba(11,47,27,0.65)",
+  },
+  databaseErrorTitle: { fontFamily: fonts.bold, fontSize: 12 },
+  databaseErrorText: { marginTop: 7, color: colors.muted, fontSize: 10, lineHeight: 15 },
+  retryButton: { marginTop: 13 },
 });

@@ -11,6 +11,8 @@ export default function TrackScreen() {
     journeyMode,
     setJourneyMode,
     locationError,
+    journeySaveError,
+    journeySaving,
     distanceKm,
     elapsedSeconds,
     routePoints,
@@ -21,11 +23,13 @@ export default function TrackScreen() {
     startJourney,
     pauseJourney,
     stopJourney,
+    retrySaveJourney,
     discardJourney,
   } = useCykel();
 
   const isComplete = trackStatus === "complete";
   const isRecording = trackStatus === "recording";
+  const isSaving = trackStatus === "saving";
   const canResume = trackStatus === "paused" || (trackStatus === "error" && routePoints.length > 0);
   const pickerDisabled =
     trackStatus === "locating" ||
@@ -86,22 +90,35 @@ export default function TrackScreen() {
             ? "Recording journey"
             : trackStatus === "locating"
               ? "Finding your location…"
+              : isSaving
+                ? "Saving journey to your account…"
               : trackStatus === "paused"
                 ? "Journey paused"
                 : isComplete
-                  ? "Journey saved in this session"
+                  ? journeySaveError
+                    ? "Journey tracked, but not saved"
+                    : "Journey saved to your account"
                   : trackStatus === "error"
                     ? "Location needs attention"
                     : "Ready when you are"}
         </AppText>
         {isRecording && <AppText style={styles.statusTime}>{formatDuration(elapsedSeconds)}</AppText>}
-        {trackStatus === "locating" && <ActivityIndicator size="small" color={colors.lime} />}
+        {(trackStatus === "locating" || isSaving) && (
+          <ActivityIndicator size="small" color={colors.lime} />
+        )}
       </View>
 
       {locationError.length > 0 && (
         <View style={styles.errorPanel} accessibilityRole="alert">
           <MaterialCommunityIcons name="alert-circle-outline" size={19} color="#ff9b8e" />
           <AppText style={styles.errorText}>{locationError}</AppText>
+        </View>
+      )}
+      {journeySaveError.length > 0 && (
+        <View style={styles.saveErrorPanel} accessibilityRole="alert">
+          <AppText style={styles.errorText}>
+            This journey is still on this device. {journeySaveError}
+          </AppText>
         </View>
       )}
 
@@ -121,7 +138,9 @@ export default function TrackScreen() {
             <MaterialCommunityIcons name="check" size={18} color={colors.forest} />
           </View>
           <View style={styles.successCopy}>
-            <AppText style={styles.successTitle}>Journey added to your history</AppText>
+            <AppText style={styles.successTitle}>
+              {journeySaveError ? "Journey not saved to your account" : "Journey saved to your account"}
+            </AppText>
             <AppText style={styles.successDescription}>
               {formatDistance(lastRide.distanceKm)} · {formatDuration(lastRide.durationSeconds)}
             </AppText>
@@ -131,20 +150,31 @@ export default function TrackScreen() {
 
       <View style={styles.controls}>
         {(trackStatus === "idle" || isComplete) && (
-          <PrimaryButton
-            title={isComplete ? "Track another journey" : `Start ${journeyMode === "bike" ? "bike ride" : "walk"}`}
-            icon={journeyMode === "bike" ? "bike" : "walk"}
-            variant="lime"
-            onPress={
-              isComplete
-                ? () => {
-                    discardJourney();
-                    void startJourney();
-                  }
-                : () => void startJourney()
-            }
-            style={styles.fullButton}
-          />
+          journeySaveError ? (
+            <PrimaryButton
+              title={journeySaving ? "Saving journey..." : "Retry saving journey"}
+              icon="refresh"
+              variant="lime"
+              onPress={() => void retrySaveJourney()}
+              disabled={journeySaving}
+              style={styles.fullButton}
+            />
+          ) : (
+            <PrimaryButton
+              title={isComplete ? "Track another journey" : `Start ${journeyMode === "bike" ? "bike ride" : "walk"}`}
+              icon={journeyMode === "bike" ? "bike" : "walk"}
+              variant="lime"
+              onPress={
+                isComplete
+                  ? () => {
+                      discardJourney();
+                      void startJourney();
+                    }
+                  : () => void startJourney()
+              }
+              style={styles.fullButton}
+            />
+          )
         )}
         {trackStatus === "locating" && (
           <View style={[styles.locatingButton, styles.fullButton]}>
@@ -168,6 +198,12 @@ export default function TrackScreen() {
               onPress={stopJourney}
               style={styles.controlButton}
             />
+          </View>
+        )}
+        {isSaving && (
+          <View style={[styles.locatingButton, styles.fullButton]}>
+            <ActivityIndicator color={colors.forest} size="small" />
+            <AppText style={styles.locatingText}>Saving journey to your account</AppText>
           </View>
         )}
         {(trackStatus === "paused" || trackStatus === "error") && (
@@ -247,6 +283,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-start",
     gap: 8,
+    borderWidth: 1,
+    borderColor: "rgba(255,155,142,0.3)",
+    borderRadius: 10,
+    backgroundColor: "rgba(98,34,32,0.3)",
+  },
+  saveErrorPanel: {
+    marginBottom: 10,
+    padding: 11,
     borderWidth: 1,
     borderColor: "rgba(255,155,142,0.3)",
     borderRadius: 10,

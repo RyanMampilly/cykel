@@ -8,6 +8,7 @@ export type TrackStatus =
   | "locating"
   | "recording"
   | "paused"
+  | "saving"
   | "complete"
   | "error";
 
@@ -15,7 +16,7 @@ export type JourneyMode = "bike" | "walk";
 export type Period = "week" | "month" | "lifetime";
 
 export type Ride = {
-  id: number;
+  id: string | number;
   mode: JourneyMode;
   distanceKm: number;
   durationSeconds: number;

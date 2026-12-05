@@ -218,6 +218,7 @@ export function Field({
       </View>
       <TextInput
         {...props}
+        accessibilityLabel={props.accessibilityLabel ?? label}
         style={[styles.fieldInput, style]}
         placeholderTextColor={colors.quiet}
         selectionColor={colors.lime}

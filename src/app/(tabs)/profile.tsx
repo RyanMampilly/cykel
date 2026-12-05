@@ -1,10 +1,19 @@
 import { MaterialCommunityIcons } from "@expo/vector-icons";
+import { useState } from "react";
 import { Pressable, Switch, StyleSheet, View } from "react-native";
-import { AppText, Field, Page, ScreenHeading } from "@/components/ui";
+import { AppText, Field, Page, PrimaryButton, ScreenHeading } from "@/components/ui";
 import { colors, fonts } from "@/theme";
 import { useCykel } from "@/context/app-context";
+import { useAuth } from "@/context/auth-context";
+import { updateProfile } from "@/api/profiles";
 
 export default function ProfileScreen() {
+  const { session, signOut } = useAuth();
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState("");
+  const [savingAssumptions, setSavingAssumptions] = useState(false);
+  const [assumptionSaveError, setAssumptionSaveError] = useState("");
+  const [assumptionSaveNotice, setAssumptionSaveNotice] = useState("");
   const {
     unit,
     setUnit,
@@ -16,15 +25,88 @@ export default function ProfileScreen() {
     setEmissionsFactor,
     assumeCarReplacement,
     setAssumeCarReplacement,
+    profileUsername,
+    databaseLoading,
+    databaseError,
+    reloadDatabaseData,
   } = useCykel();
+
+  async function handleSignOut() {
+    setSigningOut(true);
+    setSignOutError("");
+    try {
+      await signOut();
+    } catch (error) {
+      setSignOutError(
+        error instanceof Error ? error.message : "Unable to sign out. Please try again.",
+      );
+    } finally {
+      setSigningOut(false);
+    }
+  }
+
+  async function saveAssumptions() {
+    setAssumptionSaveError("");
+    setAssumptionSaveNotice("");
+    if (!session) {
+      setAssumptionSaveError("Sign in again before saving your assumptions.");
+      return;
+    }
+
+    const values = {
+      vehicle_efficiency_l_per_100km: Number(fuelEconomy),
+      fuel_price_per_liter: Number(fuelPrice),
+      emissions_factor_kg_per_l: Number(emissionsFactor),
+    };
+    if (Object.values(values).some((value) => !Number.isFinite(value) || value <= 0)) {
+      setAssumptionSaveError("Enter a positive value for all three impact assumptions.");
+      return;
+    }
+
+    setSavingAssumptions(true);
+    try {
+      const profile = await updateProfile(session.user.id, values);
+      setFuelEconomy(String(profile.vehicle_efficiency_l_per_100km ?? values.vehicle_efficiency_l_per_100km));
+      setFuelPrice(String(profile.fuel_price_per_liter ?? values.fuel_price_per_liter));
+      setEmissionsFactor(String(profile.emissions_factor_kg_per_l ?? values.emissions_factor_kg_per_l));
+      setAssumptionSaveNotice("Impact assumptions saved to your account.");
+    } catch (error) {
+      setAssumptionSaveError(
+        error instanceof Error ? error.message : "Unable to save assumptions. Please try again.",
+      );
+    } finally {
+      setSavingAssumptions(false);
+    }
+  }
 
   return (
     <Page>
       <ScreenHeading
         eyebrow="YOUR PREFERENCES"
         title="Profile & settings"
-        description="Set the units and assumptions used in your journey summaries."
+        description="Your account, units, and assumptions used in journey summaries."
       />
+
+      <View style={styles.section}>
+        <SectionHeading
+          icon="account-circle-outline"
+          title={profileUsername ? `Hello, ${profileUsername}` : "Your account"}
+          description={session?.user.email ?? ""}
+        />
+        <PrimaryButton
+          title={signingOut ? "Signing out..." : "Sign out"}
+          icon="logout"
+          variant="outline"
+          onPress={() => void handleSignOut()}
+          disabled={signingOut}
+          style={styles.signOutButton}
+        />
+        {signOutError ? (
+          <AppText accessibilityRole="alert" style={styles.errorText}>
+            {signOutError}
+          </AppText>
+        ) : null}
+      </View>
 
       <View style={styles.section}>
         <SectionHeading icon="ruler" title="Distance units" description="Choose how distance and speed are shown." />
@@ -58,7 +140,7 @@ export default function ProfileScreen() {
         <SectionHeading
           icon="leaf"
           title="Impact assumptions"
-          description="Estimates stay off until you provide your own inputs."
+          description="Fuel economy estimates litres; fuel price estimates money saved."
         />
         <View style={styles.switchRow}>
           <AppText style={styles.switchLabel}>
@@ -76,7 +158,10 @@ export default function ProfileScreen() {
           label="Vehicle fuel economy"
           hint="L / 100 km"
           value={fuelEconomy}
-          onChangeText={setFuelEconomy}
+          onChangeText={(value) => {
+            setFuelEconomy(value);
+            setAssumptionSaveNotice("");
+          }}
           placeholder="e.g. 8.5"
           keyboardType="decimal-pad"
           autoCorrect={false}
@@ -85,7 +170,10 @@ export default function ProfileScreen() {
           label="Fuel price"
           hint="per litre, in your currency"
           value={fuelPrice}
-          onChangeText={setFuelPrice}
+          onChangeText={(value) => {
+            setFuelPrice(value);
+            setAssumptionSaveNotice("");
+          }}
           placeholder="e.g. 1.60"
           keyboardType="decimal-pad"
           autoCorrect={false}
@@ -94,11 +182,29 @@ export default function ProfileScreen() {
           label="Gasoline emissions factor"
           hint="kg CO₂ / L"
           value={emissionsFactor}
-          onChangeText={setEmissionsFactor}
+          onChangeText={(value) => {
+            setEmissionsFactor(value);
+            setAssumptionSaveNotice("");
+          }}
           placeholder="Enter your chosen factor"
           keyboardType="decimal-pad"
           autoCorrect={false}
         />
+        <PrimaryButton
+          title={savingAssumptions ? "Saving assumptions..." : "Save assumptions"}
+          icon="content-save-outline"
+          onPress={() => void saveAssumptions()}
+          disabled={savingAssumptions}
+          style={styles.saveAssumptionsButton}
+        />
+        {assumptionSaveError ? (
+          <AppText accessibilityRole="alert" style={styles.errorText}>
+            {assumptionSaveError}
+          </AppText>
+        ) : null}
+        {assumptionSaveNotice ? (
+          <AppText style={styles.successText}>{assumptionSaveNotice}</AppText>
+        ) : null}
         <AppText style={styles.disclaimer}>
           Estimates cover direct fuel emissions, not vehicle manufacturing or other lifecycle effects.
         </AppText>
@@ -121,9 +227,22 @@ export default function ProfileScreen() {
       <View style={styles.sessionNote}>
         <MaterialCommunityIcons name="clock-outline" size={16} color={colors.muted} />
         <AppText style={styles.sessionText}>
-          Preview only. Journeys and preferences are kept in memory and reset when the app restarts.
+          {databaseLoading
+            ? "Loading your saved journeys and profile from your account..."
+            : databaseError
+              ? "Account data could not be loaded. Your saved journeys may be incomplete."
+              : "Saved journeys and profile assumptions are read from your account. The car-replacement choice applies for this session."}
         </AppText>
       </View>
+      {databaseError ? (
+        <PrimaryButton
+          title="Retry loading account data"
+          icon="refresh"
+          variant="outline"
+          onPress={reloadDatabaseData}
+          style={styles.retryButton}
+        />
+      ) : null}
     </Page>
   );
 }
@@ -133,7 +252,7 @@ function SectionHeading({
   title,
   description,
 }: {
-  icon: "ruler" | "leaf" | "bike";
+  icon: "ruler" | "leaf" | "bike" | "account-circle-outline";
   title: string;
   description: string;
 }) {
@@ -209,6 +328,10 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(8,35,19,0.44)",
   },
   eBikeText: { flex: 1, color: colors.muted, fontSize: 10, lineHeight: 15 },
+  signOutButton: { marginTop: 13 },
+  errorText: { marginTop: 9, color: "#ffb8ae", fontSize: 10, lineHeight: 15 },
+  successText: { marginTop: 9, color: colors.leaf, fontSize: 10, lineHeight: 15 },
+  saveAssumptionsButton: { marginTop: 15 },
   sessionNote: {
     marginTop: 1,
     paddingHorizontal: 2,
@@ -216,5 +339,6 @@ const styles = StyleSheet.create({
     alignItems: "flex-start",
     gap: 7,
   },
+  retryButton: { marginTop: 14 },
   sessionText: { flex: 1, color: colors.quiet, fontSize: 9, lineHeight: 14 },
 });

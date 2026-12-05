@@ -25,7 +25,7 @@ export default function ImpactScreen() {
       <ScreenHeading
         eyebrow="THE DIFFERENCE YOU MAKE"
         title="Your impact"
-        description="Estimated direct fuel savings from journeys recorded in this session."
+        description="Estimated direct fuel savings from your saved journeys."
       />
       <PeriodSelector value={period} onChange={setPeriod} />
       {periodRides.length === 0 ? (
@@ -86,7 +86,7 @@ export default function ImpactScreen() {
       <View style={styles.method}>
         <AppText style={styles.methodTitle}>How these estimates work</AppText>
         <AppText style={styles.methodCopy}>
-          Fuel saved = replaced car distance × vehicle fuel economy ÷ 100. CO₂ avoided = fuel saved × emissions factor. Money saved = fuel saved × fuel price. These estimates cover direct fuel emissions, not full lifecycle savings.
+          Fuel saved = replaced car distance × vehicle fuel economy ÷ 100. CO₂ avoided = fuel saved × emissions factor. Money saved = fuel saved × fuel price. Journey duration is used for average speed, not fuel saved. These estimates cover direct fuel emissions, not full lifecycle savings.
         </AppText>
       </View>
     </Page>

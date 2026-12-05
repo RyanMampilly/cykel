@@ -1,4 +1,5 @@
 import * as Location from "expo-location";
+import * as Crypto from "expo-crypto";
 import {
   createContext,
   useContext,
@@ -7,6 +8,10 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { createJourney, listJourneys } from "@/api/journeys";
+import { getProfile } from "@/api/profiles";
+import { useAuth } from "@/context/auth-context";
+import { calcAvgSpeedKmh, calcSavings } from "@/lib/calculations";
 import type { Coordinate, JourneyMode, Period, Ride, TrackStatus } from "@/types";
 
 type AppContextValue = {
@@ -19,6 +24,13 @@ type AppContextValue = {
   routePoints: Coordinate[];
   rides: Ride[];
   lastRide: Ride | null;
+  profileUsername: string;
+  databaseLoading: boolean;
+  databaseError: string;
+  reloadDatabaseData: () => void;
+  journeySaving: boolean;
+  journeySaveError: string;
+  retrySaveJourney: () => Promise<void>;
   unit: "km" | "mi";
   setUnit: (unit: "km" | "mi") => void;
   period: Period;
@@ -42,7 +54,7 @@ type AppContextValue = {
   distanceInSelectedUnit: (kilometres: number) => number;
   startJourney: () => Promise<void>;
   pauseJourney: () => void;
-  stopJourney: () => void;
+  stopJourney: () => Promise<void>;
   discardJourney: () => void;
 };
 
@@ -69,6 +81,7 @@ function formatLocationError(error: unknown) {
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
+  const { session } = useAuth();
   const [trackStatus, setTrackStatus] = useState<TrackStatus>("idle");
   const [journeyMode, setJourneyMode] = useState<JourneyMode>("bike");
   const [locationError, setLocationError] = useState("");
@@ -77,6 +90,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [routePoints, setRoutePoints] = useState<Coordinate[]>([]);
   const [rides, setRides] = useState<Ride[]>([]);
   const [lastRide, setLastRide] = useState<Ride | null>(null);
+  const [profileUsername, setProfileUsername] = useState("");
+  const [databaseLoading, setDatabaseLoading] = useState(false);
+  const [databaseError, setDatabaseError] = useState("");
+  const [databaseLoadVersion, setDatabaseLoadVersion] = useState(0);
+  const [journeySaving, setJourneySaving] = useState(false);
+  const [journeySaveError, setJourneySaveError] = useState("");
   const [unit, setUnit] = useState<"km" | "mi">("km");
   const [period, setPeriod] = useState<Period>("week");
   const [fuelEconomy, setFuelEconomy] = useState("");
@@ -89,6 +108,75 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const totalDistance = useRef(0);
   const elapsedBase = useRef(0);
   const startedAt = useRef<number | null>(null);
+  const userId = session?.user.id;
+
+  useEffect(() => {
+    if (!userId) {
+      setRides([]);
+      setLastRide(null);
+      setProfileUsername("");
+      setFuelEconomy("");
+      setFuelPrice("");
+      setEmissionsFactor("");
+      setAssumeCarReplacement(false);
+      setDatabaseError("");
+      setDatabaseLoading(false);
+      setJourneySaving(false);
+      setJourneySaveError("");
+      return;
+    }
+
+    let active = true;
+    setDatabaseLoading(true);
+    setDatabaseError("");
+    setRides([]);
+    setLastRide(null);
+
+    void Promise.all([listJourneys(), getProfile(userId)])
+      .then(([journeyRecords, profile]) => {
+        if (!active) return;
+        setRides(
+          journeyRecords.map((journey) => ({
+            id: journey.id,
+            mode: journey.mode === "walk" ? "walk" : "bike",
+            distanceKm: Number(journey.distance_km),
+            durationSeconds: Number(journey.duration_seconds),
+            recordedAt: journey.started_at,
+          })),
+        );
+        setProfileUsername(profile?.username ?? "");
+        setFuelEconomy(
+          profile?.vehicle_efficiency_l_per_100km == null
+            ? ""
+            : String(profile.vehicle_efficiency_l_per_100km),
+        );
+        setFuelPrice(
+          profile?.fuel_price_per_liter == null ? "" : String(profile.fuel_price_per_liter),
+        );
+        setEmissionsFactor(
+          profile?.emissions_factor_kg_per_l == null
+            ? ""
+            : String(profile.emissions_factor_kg_per_l),
+        );
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setDatabaseError(
+          error instanceof Error ? error.message : "Unable to load your account data.",
+        );
+      })
+      .finally(() => {
+        if (active) setDatabaseLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [userId, databaseLoadVersion]);
+
+  function reloadDatabaseData() {
+    setDatabaseLoadVersion((version) => version + 1);
+  }
 
   const distanceInSelectedUnit = (kilometres: number) =>
     unit === "km" ? kilometres : kilometres * 0.621371;
@@ -142,9 +230,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }
 
   async function startJourney() {
-    if (trackStatus === "locating" || trackStatus === "recording") return;
+    if (
+      trackStatus === "locating" ||
+      trackStatus === "recording" ||
+      trackStatus === "saving"
+    ) {
+      return;
+    }
 
     setLocationError("");
+    setJourneySaveError("");
     setTrackStatus("locating");
 
     try {
@@ -226,7 +321,45 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setTrackStatus("paused");
   }
 
-  function stopJourney() {
+  async function saveRideToDatabase(ride: Ride, coordinates: Coordinate[]) {
+    if (!userId) throw new Error("Sign in again before saving this journey.");
+
+    const savings = hasAssumptions
+      ? calcSavings(ride.distanceKm, {
+          vehicle_efficiency_l_per_100km: Number(fuelEconomy),
+          fuel_price_per_liter: Number(fuelPrice),
+          emissions_factor_kg_per_l: Number(emissionsFactor),
+        })
+      : { gasoline_saved_l: 0, co2_avoided_kg: 0, money_saved: 0 };
+
+    const savedJourney = await createJourney({
+      id: String(ride.id),
+      userId,
+      mode: ride.mode,
+      distanceKm: ride.distanceKm,
+      durationSeconds: ride.durationSeconds,
+      avgSpeedKmh: calcAvgSpeedKmh(ride.distanceKm, ride.durationSeconds),
+      gasolineSavedL: savings.gasoline_saved_l,
+      co2AvoidedKg: savings.co2_avoided_kg,
+      moneySaved: savings.money_saved,
+      routeCoordinates: coordinates,
+    });
+    const savedRide: Ride = {
+      id: savedJourney.id,
+      mode: savedJourney.mode === "walk" ? "walk" : "bike",
+      distanceKm: Number(savedJourney.distance_km),
+      durationSeconds: Number(savedJourney.duration_seconds),
+      recordedAt: savedJourney.started_at,
+    };
+
+    setRides((previous) =>
+      previous.map((currentRide) => (currentRide.id === ride.id ? savedRide : currentRide)),
+    );
+    setLastRide((currentRide) => (currentRide?.id === ride.id ? savedRide : currentRide));
+  }
+
+  async function stopJourney() {
+    if (trackStatus === "saving") return;
     if (startedAt.current !== null) {
       elapsedBase.current += Math.floor((Date.now() - startedAt.current) / 1000);
       startedAt.current = null;
@@ -243,7 +376,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     }
 
     const ride: Ride = {
-      id: Date.now(),
+      id: Crypto.randomUUID(),
       mode: journeyMode,
       distanceKm: totalDistance.current,
       durationSeconds: elapsedBase.current,
@@ -251,8 +384,39 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
     setRides((previous) => [ride, ...previous]);
     setLastRide(ride);
-    setTrackStatus("complete");
     setLocationError("");
+    setJourneySaveError("");
+    setJourneySaving(true);
+    setTrackStatus("saving");
+    try {
+      await saveRideToDatabase(ride, routePoints);
+      setTrackStatus("complete");
+    } catch (error) {
+      setJourneySaveError(
+        error instanceof Error ? error.message : "The journey could not be saved to your account.",
+      );
+      setTrackStatus("complete");
+    } finally {
+      setJourneySaving(false);
+    }
+  }
+
+  async function retrySaveJourney() {
+    if (!lastRide || journeySaving) return;
+    setJourneySaveError("");
+    setJourneySaving(true);
+    setTrackStatus("saving");
+    try {
+      await saveRideToDatabase(lastRide, routePoints);
+      setTrackStatus("complete");
+    } catch (error) {
+      setJourneySaveError(
+        error instanceof Error ? error.message : "The journey could not be saved to your account.",
+      );
+      setTrackStatus("complete");
+    } finally {
+      setJourneySaving(false);
+    }
   }
 
   function discardJourney() {
@@ -285,6 +449,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
         routePoints,
         rides,
         lastRide,
+        profileUsername,
+        databaseLoading,
+        databaseError,
+        reloadDatabaseData,
+        journeySaving,
+        journeySaveError,
+        retrySaveJourney,
         unit,
         setUnit,
         period,
